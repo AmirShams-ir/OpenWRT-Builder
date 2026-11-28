@@ -33,17 +33,17 @@ USAGE
 }
 
 valid_slug() {
-  printf '%s' "\${1:-}" | grep -Eq '^[a-z0-9][a-z0-9_-]{0,39}$'
+  printf '%s' "${1:-}" | grep -Eq '^[a-z0-9][a-z0-9_-]{0,39}$'
 }
 valid_image() {
-  printf '%s' "\${1:-}" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._/:@-]*$'
+  printf '%s' "${1:-}" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._/:@-]*$'
 }
 valid_port() {
-  case "\${1:-}" in ''|*[!0-9]*) return 1 ;; esac
+  case "${1:-}" in ''|*[!0-9]*) return 1 ;; esac
   [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
 }
 app_dir() {
-  valid_slug "\${1:-}" || { usage; exit 2; }
+  valid_slug "${1:-}" || { usage; exit 2; }
   [ -d "$BASE/$1" ] || { echo "Unknown app: $1; create it with smartnet-webhosting create $1" >&2; exit 1; }
 }
 docker_ready() {
@@ -71,11 +71,11 @@ image_check() {
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 [ -d "$BASE" ] || { echo "Run Module 08 first." >&2; exit 1; }
 
-cmd="\${1:-}"
+cmd="${1:-}"
 case "$cmd" in
   build)
     [ "$#" -le 2 ] || { usage; exit 2; }
-    tag="\${2:-$DEFAULT_IMAGE}"
+    tag="${2:-$DEFAULT_IMAGE}"
     valid_image "$tag" || { echo "Invalid image tag." >&2; exit 2; }
     docker_ready
     [ -f "$BUILD_CONTEXT/Dockerfile" ] || {
@@ -165,8 +165,8 @@ NODE
     echo "Installing production dependencies into persistent node_modules..."
     docker run --rm --user 10001:10001 \
       --cap-drop ALL --security-opt no-new-privileges:true \
-      --memory "\${SMARTNET_NODE_MEMORY_LIMIT:-384m}" \
-      --cpus "\${SMARTNET_NODE_CPU_LIMIT:-1.0}" --pids-limit 128 \
+      --memory "${SMARTNET_NODE_MEMORY_LIMIT:-384m}" \
+      --cpus "${SMARTNET_NODE_CPU_LIMIT:-1.0}" --pids-limit 128 \
       --read-only --tmpfs /tmp:rw,noexec,nosuid,size=32m,mode=1777,uid=10001,gid=10001 \
       --mount "type=bind,src=$dir/backend,dst=/app,readonly" \
       --mount "type=bind,src=$dir/node_modules,dst=/app/node_modules" \
@@ -207,8 +207,8 @@ NODE
     chown -R 10001:10001 "$dir/data" "$dir/db" "$dir/logs" "$dir/node_modules"
     chmod 0700 "$dir/data" "$dir/db" "$dir/logs" "$dir/node_modules" "$dir/config"
 
-    mem_limit="\${SMARTNET_NODE_MEMORY_LIMIT:-384m}"
-    cpu_limit="\${SMARTNET_NODE_CPU_LIMIT:-1.0}"
+    mem_limit="${SMARTNET_NODE_MEMORY_LIMIT:-384m}"
+    cpu_limit="${SMARTNET_NODE_CPU_LIMIT:-1.0}"
     if ! docker run -d --name "$name" --restart unless-stopped \
       --user 10001:10001 \
       --cap-drop ALL --security-opt no-new-privileges:true \
@@ -276,7 +276,7 @@ NGINX
   logs)
     [ "$#" -ge 2 ] && [ "$#" -le 3 ] || { usage; exit 2; }
     app_dir "$2"; docker_ready
-    lines="\${3:-100}"
+    lines="${3:-100}"
     case "$lines" in ''|*[!0-9]*) echo "Invalid line count." >&2; exit 2 ;; esac
     docker logs --tail "$lines" "smartnet-node-$2"
     ;;
