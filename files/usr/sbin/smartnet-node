@@ -15,6 +15,7 @@ Smart-Net Node Runtime (Alpine 3.23 / Node.js 24 / linux/386)
   smartnet-node build [image-tag]
   smartnet-node image-check <image>
   smartnet-node app-init <slug>
+  smartnet-node deps <slug> <image>
   smartnet-node run <slug> <image> <container-port> [command args...]
   smartnet-node status <slug>
   smartnet-node logs <slug> [lines]
@@ -24,9 +25,8 @@ Smart-Net Node Runtime (Alpine 3.23 / Node.js 24 / linux/386)
 
 Default image: smartnet-node:24-alpine
 Default app command: node server.js
-Backend source: app/backend/ (mounted read-only at /app)
-Persistent mounts: app/data -> /app/data, app/db -> /app/db,
-                    app/logs -> /app/logs
+Backend source: app/backend/ (read-only at /app)
+Persistent mounts: data, db, logs and node_modules
 Nginx route: /apps/<slug>/api/ -> private loopback port
 Build and run are explicit; Module 09 installation does not pull images.
 USAGE
@@ -100,7 +100,9 @@ case "$cmd" in
     valid_slug "$slug" || { usage; exit 2; }
     dir="$BASE/$slug"
     [ -d "$dir" ] || { echo "Create the app first: smartnet-webhosting create $slug" >&2; exit 1; }
-    mkdir -p "$dir/backend" "$dir/data" "$dir/db" "$dir/logs" "$dir/config"
+    mkdir -p "$dir/backend/data" "$dir/backend/db" "$dir/backend/logs" \
+      "$dir/backend/node_modules" "$dir/data" "$dir/db" "$dir/logs" \
+      "$dir/node_modules" "$dir/config"
     if [ ! -f "$dir/backend/server.js" ]; then
       cat > "$dir/backend/server.js" <<'NODE'
 "use strict";
@@ -138,9 +140,40 @@ NODE
     find "$dir/backend" -type d -exec chmod 0755 {} +
     find "$dir/backend" -type f -exec chmod 0644 {} +
     chmod 0755 "$dir"
-    chmod 0700 "$dir/data" "$dir/db" "$dir/logs" "$dir/config"
+    chmod 0700 "$dir/data" "$dir/db" "$dir/logs" "$dir/node_modules" "$dir/config"
     echo "Backend scaffold ready: $dir/backend"
     echo "Default entrypoint: node server.js; health endpoint: /health"
+    ;;
+
+  deps)
+    [ "$#" -eq 3 ] || { usage; exit 2; }
+    slug="$2"; image="$3"
+    app_dir "$slug"
+    valid_image "$image" || { echo "Invalid image reference." >&2; exit 2; }
+    docker_ready
+    image_check "$image"
+    dir="$BASE/$slug"
+    [ -f "$dir/backend/package-lock.json" ] || {
+      echo "package-lock.json is required for reproducible npm ci." >&2
+      echo "Generate and review it on your development machine, then copy it into backend/." >&2
+      exit 1
+    }
+    mkdir -p "$dir/backend/node_modules" "$dir/node_modules" "$RUNTIME/cache/npm"
+    find "$dir/backend" -type d -exec chmod 0755 {} +
+    find "$dir/backend" -type f -exec chmod 0644 {} +
+    chown -R 10001:10001 "$dir/node_modules" "$RUNTIME/cache/npm"
+    echo "Installing production dependencies into persistent node_modules..."
+    docker run --rm --user 10001:10001 \
+      --cap-drop ALL --security-opt no-new-privileges:true \
+      --memory "\${SMARTNET_NODE_MEMORY_LIMIT:-384m}" \
+      --cpus "\${SMARTNET_NODE_CPU_LIMIT:-1.0}" --pids-limit 128 \
+      --read-only --tmpfs /tmp:rw,noexec,nosuid,size=32m,mode=1777,uid=10001,gid=10001 \
+      --mount "type=bind,src=$dir/backend,dst=/app,readonly" \
+      --mount "type=bind,src=$dir/node_modules,dst=/app/node_modules" \
+      --mount "type=bind,src=$RUNTIME/cache/npm,dst=/npm-cache" \
+      --workdir /app --env HOME=/tmp --env npm_config_cache=/npm-cache \
+      --entrypoint npm "$image" ci --omit=dev
+    echo "Production dependencies installed for $slug."
     ;;
 
   run)
@@ -167,11 +200,12 @@ NODE
       shift 4
     fi
 
-    mkdir -p "$backend" "$dir/data" "$dir/db" "$dir/logs" "$dir/config" "$NGINX_APPS"
+    mkdir -p "$backend/data" "$backend/db" "$backend/logs" "$backend/node_modules" \
+      "$dir/data" "$dir/db" "$dir/logs" "$dir/node_modules" "$dir/config" "$NGINX_APPS"
     find "$backend" -type d -exec chmod 0755 {} +
     find "$backend" -type f -exec chmod 0644 {} +
-    chown -R 10001:10001 "$dir/data" "$dir/db" "$dir/logs"
-    chmod 0700 "$dir/data" "$dir/db" "$dir/logs" "$dir/config"
+    chown -R 10001:10001 "$dir/data" "$dir/db" "$dir/logs" "$dir/node_modules"
+    chmod 0700 "$dir/data" "$dir/db" "$dir/logs" "$dir/node_modules" "$dir/config"
 
     mem_limit="\${SMARTNET_NODE_MEMORY_LIMIT:-384m}"
     cpu_limit="\${SMARTNET_NODE_CPU_LIMIT:-1.0}"
@@ -185,6 +219,7 @@ NODE
       --mount "type=bind,src=$dir/data,dst=/app/data" \
       --mount "type=bind,src=$dir/db,dst=/app/db" \
       --mount "type=bind,src=$dir/logs,dst=/app/logs" \
+      --mount "type=bind,src=$dir/node_modules,dst=/app/node_modules" \
       --workdir /app \
       --env NODE_ENV=production --env "PORT=$port" --env HOST=0.0.0.0 \
       --env HOME=/tmp --env TMPDIR=/tmp \
@@ -258,7 +293,7 @@ NGINX
     docker rm -f "smartnet-node-$2" >/dev/null 2>&1 || true
     rm -f "$NGINX_APPS/$2.conf" "$BASE/$2/config/runtime.json"
     reload_nginx
-    echo "Container and proxy removed; backend, data, db and logs preserved."
+    echo "Container and proxy removed; backend, data, db, node_modules and logs preserved."
     ;;
 
   exec)
