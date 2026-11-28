@@ -10,7 +10,7 @@ RUN apk add --no-cache \
       "npm=\${NPM_PKG_VERSION}" \
     && addgroup -S -g 10001 node \
     && adduser -S -D -H -u 10001 -G node node \
-    && mkdir -p /app/data /app/db /app/logs /tmp \
+    && mkdir -p /app/data /app/db /app/logs /app/node_modules /tmp \
     && chown -R 10001:10001 /app /tmp \
     && test "$(node -p 'process.arch')" = "ia32" \
     && node --version \
