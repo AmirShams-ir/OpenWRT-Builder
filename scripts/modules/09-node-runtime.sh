@@ -3,11 +3,11 @@
 # Installation is intentionally non-destructive: it does not pull or build images.
 set -eu
 
-REPORT="\${SMARTNET_REPORT_FILE:-/root/smartnet-bootstrap-report.txt}"
-LOG="\${SMARTNET_LOG_FILE:-/var/log/smartnet-bootstrap.log}"
+REPORT="${SMARTNET_REPORT_FILE:-/root/smartnet-bootstrap-report.txt}"
+LOG="${SMARTNET_LOG_FILE:-/var/log/smartnet-bootstrap.log}"
 BASE="/home/smartnet/webhosting"
-MIN_FREE_MB="\${SMARTNET_NODE_MIN_FREE_MB:-1024}"
-ROOT_DIR="\${SMARTNET_ROOT_DIR:-/root/OpenWRT-Builder}"
+MIN_FREE_MB="${SMARTNET_NODE_MIN_FREE_MB:-1024}"
+ROOT_DIR="${SMARTNET_ROOT_DIR:-/root/OpenWRT-Builder}"
 REPO_FILES="$ROOT_DIR/files"
 
 log() {
