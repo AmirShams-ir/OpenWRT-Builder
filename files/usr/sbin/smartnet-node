@@ -1,0 +1,105 @@
+#!/bin/sh
+# Smart-Net Node runtime manager. Containers must be preloaded, Linux 386 images.
+set -eu
+BASE="/home/smartnet/webhosting/apps"
+usage() {
+  cat <<'USAGE'
+Smart-Net Node/Vite runtime (Linux 386 images only)
+  smartnet-node image-check <image>
+  smartnet-node run <slug> <image> <port>
+  smartnet-node status <slug>
+  smartnet-node logs <slug> [lines]
+  smartnet-node stop <slug>
+  smartnet-node remove <slug>
+  smartnet-node exec <slug> <command> [args...]
+Image must already be present locally; no registry pull is attempted.
+The image default CMD must start the app and listen on 0.0.0.0:<port>.
+Persistent mounts: app/data -> /app/data, app/db -> /app/db.
+USAGE
+}
+valid() { printf '%s' "\${1:-}" | grep -Eq '^[a-z0-9][a-z0-9_-]{0,39}$'; }
+port_ok() { case "\${1:-}" in ''|*[!0-9]*) return 1;; esac; [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
+app_dir() { valid "\${1:-}" || { usage; exit 2; }; [ -d "$BASE/$1" ] || { echo "Unknown app: $1" >&2; exit 1; }; }
+docker_ready() { command -v docker >/dev/null 2>&1 || { echo "Docker missing." >&2; exit 1; }; docker info >/dev/null 2>&1 || { echo "Docker daemon not ready." >&2; exit 1; }; }
+image_check() {
+  image="$1"
+  os="$(docker image inspect --format '{{.Os}}' "$image" 2>/dev/null || true)"
+  arch="$(docker image inspect --format '{{.Architecture}}' "$image" 2>/dev/null || true)"
+  [ "$os" = linux ] && [ "$arch" = 386 ] || { echo "Rejected: os=$os arch=$arch; expected linux/386." >&2; return 1; }
+  echo "Compatible architecture: linux/386"
+  docker run --rm --network none --entrypoint node "$image" --version
+}
+reload_nginx() { nginx -t || { echo "Nginx test failed." >&2; return 1; }; /etc/init.d/nginx reload; }
+[ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
+[ -d "$BASE" ] || { echo "Run Module 08 first." >&2; exit 1; }
+cmd="\${1:-}"
+case "$cmd" in
+  image-check)
+    [ "$#" -eq 2 ] || { usage; exit 2; }
+    docker_ready; image_check "$2"
+    ;;
+  run)
+    [ "$#" -eq 4 ] || { usage; exit 2; }
+    slug="$2"; image="$3"; port="$4"
+    app_dir "$slug"; port_ok "$port" || { echo "Invalid port." >&2; exit 2; }
+    docker_ready; image_check "$image"
+    name="smartnet-node-$slug"
+    docker container inspect "$name" >/dev/null 2>&1 && { echo "Container exists; stop/remove first." >&2; exit 1; }
+    host_port="$((20000 + ($(printf '%s' "$slug" | cksum | awk '{print $1}') % 20000)))"
+    mkdir -p /etc/nginx/smartnet-apps "$BASE/$slug/data" "$BASE/$slug/db" "$BASE/$slug/logs"
+    conf="/etc/nginx/smartnet-apps/$slug.conf"
+    [ ! -e "$conf" ] || { echo "Nginx route exists: $conf" >&2; exit 1; }
+    cat > "$conf" <<NGINX
+location ^~ /apps/$slug/api/ {
+    proxy_pass http://127.0.0.1:$host_port/;
+    proxy_http_version 1.1;
+    proxy_set_header Host \$host;
+    proxy_set_header X-Real-IP \$remote_addr;
+    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto \$scheme;
+}
+NGINX
+    nginx -t || { rm -f "$conf"; echo "Invalid Nginx route." >&2; exit 1; }
+    mem_limit="\${SMARTNET_NODE_MEMORY_LIMIT:-384m}"
+    cpu_limit="\${SMARTNET_NODE_CPU_LIMIT:-1.0}"
+    if ! docker run -d --name "$name" --restart unless-stopped \
+      --memory "$mem_limit" --cpus "$cpu_limit" --pids-limit 128 \
+      --read-only --tmpfs /tmp:rw,noexec,nosuid,size=32m \
+      --publish "127.0.0.1:$host_port:$port" \
+      --mount "type=bind,src=$BASE/$slug/data,dst=/app/data" \
+      --mount "type=bind,src=$BASE/$slug/db,dst=/app/db" \
+      --workdir /app --env NODE_ENV=production --env "PORT=$port" \
+      --env HOST=0.0.0.0 --env HOME=/tmp "$image"; then
+      rm -f "$conf"; exit 1
+    fi
+    if ! /etc/init.d/nginx reload; then
+      docker rm -f "$name" >/dev/null 2>&1 || true; rm -f "$conf"; exit 1
+    fi
+    printf '{"name":"%s","type":"node-container","image":"%s","port":%s,"host_port":%s}\n' "$slug" "$image" "$port" "$host_port" > "$BASE/$slug/config/runtime.json"
+    echo "Started $name; route /apps/$slug/api/ -> localhost:$host_port"
+    ;;
+  status)
+    [ "$#" -eq 2 ] || { usage; exit 2; }; app_dir "$2"; docker_ready
+    docker ps -a --filter "name=^smartnet-node-$2$"
+    ;;
+  logs)
+    [ "$#" -ge 2 ] && [ "$#" -le 3 ] || { usage; exit 2; }; app_dir "$2"; docker_ready
+    lines="\${3:-100}"; case "$lines" in ''|*[!0-9]*) echo "Invalid line count." >&2; exit 2;; esac
+    docker logs --tail "$lines" "smartnet-node-$2"
+    ;;
+  stop)
+    [ "$#" -eq 2 ] || { usage; exit 2; }; app_dir "$2"; docker_ready
+    docker stop "smartnet-node-$2"
+    ;;
+  remove)
+    [ "$#" -eq 2 ] || { usage; exit 2; }; app_dir "$2"; docker_ready
+    docker rm -f "smartnet-node-$2" >/dev/null
+    rm -f "/etc/nginx/smartnet-apps/$2.conf"; reload_nginx
+    echo "Container/route removed; app data and DB preserved."
+    ;;
+  exec)
+    [ "$#" -ge 3 ] || { usage; exit 2; }; app_dir "$2"; docker_ready
+    slug="$2"; shift 2; docker exec "smartnet-node-$slug" "$@"
+    ;;
+  *) usage; exit 2;;
+esac
