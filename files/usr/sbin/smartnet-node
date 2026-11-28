@@ -13,7 +13,7 @@ usage() {
 Smart-Net Node Runtime (Alpine 3.23 / Node.js 24 / linux/386)
 
   smartnet-node build [image-tag]
-  smartnet-node image-check <image>
+  smartnet-node image-check [image]
   smartnet-node app-init <slug>
   smartnet-node deps <slug> <image>
   smartnet-node run <slug> <image> <container-port> [command args...]
@@ -83,15 +83,17 @@ case "$cmd" in
       exit 1
     }
     echo "Building $tag for linux/386 (Alpine 3.23 / Node.js 24)..."
-    docker build --platform linux/386 --tag "$tag" "$BUILD_CONTEXT"
+    docker build --network host --platform linux/386 --tag "$tag" "$BUILD_CONTEXT"
     image_check "$tag"
     echo "Build and runtime verification passed: $tag"
     ;;
 
   image-check)
-    [ "$#" -eq 2 ] || { usage; exit 2; }
+    [ "$#" -le 2 ] || { usage; exit 2; }
     docker_ready
-    image_check "$2"
+    image="${2:-$DEFAULT_IMAGE}"
+    valid_image "$image" || { echo "Invalid image reference." >&2; exit 2; }
+    image_check "$image"
     ;;
 
   app-init)
