@@ -17,9 +17,9 @@ The image default CMD must start the app and listen on 0.0.0.0:<port>.
 Persistent mounts: app/data -> /app/data, app/db -> /app/db.
 USAGE
 }
-valid() { printf '%s' "\${1:-}" | grep -Eq '^[a-z0-9][a-z0-9_-]{0,39}$'; }
-port_ok() { case "\${1:-}" in ''|*[!0-9]*) return 1;; esac; [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
-app_dir() { valid "\${1:-}" || { usage; exit 2; }; [ -d "$BASE/$1" ] || { echo "Unknown app: $1" >&2; exit 1; }; }
+valid() { printf '%s' "${1:-}" | grep -Eq '^[a-z0-9][a-z0-9_-]{0,39}$'; }
+port_ok() { case "${1:-}" in ''|*[!0-9]*) return 1;; esac; [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
+app_dir() { valid "${1:-}" || { usage; exit 2; }; [ -d "$BASE/$1" ] || { echo "Unknown app: $1" >&2; exit 1; }; }
 docker_ready() { command -v docker >/dev/null 2>&1 || { echo "Docker missing." >&2; exit 1; }; docker info >/dev/null 2>&1 || { echo "Docker daemon not ready." >&2; exit 1; }; }
 image_check() {
   image="$1"
@@ -32,7 +32,7 @@ image_check() {
 reload_nginx() { nginx -t || { echo "Nginx test failed." >&2; return 1; }; /etc/init.d/nginx reload; }
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 [ -d "$BASE" ] || { echo "Run Module 08 first." >&2; exit 1; }
-cmd="\${1:-}"
+cmd="${1:-}"
 case "$cmd" in
   image-check)
     [ "$#" -eq 2 ] || { usage; exit 2; }
@@ -60,8 +60,8 @@ location ^~ /apps/$slug/api/ {
 }
 NGINX
     nginx -t || { rm -f "$conf"; echo "Invalid Nginx route." >&2; exit 1; }
-    mem_limit="\${SMARTNET_NODE_MEMORY_LIMIT:-384m}"
-    cpu_limit="\${SMARTNET_NODE_CPU_LIMIT:-1.0}"
+    mem_limit="${SMARTNET_NODE_MEMORY_LIMIT:-384m}"
+    cpu_limit="${SMARTNET_NODE_CPU_LIMIT:-1.0}"
     if ! docker run -d --name "$name" --restart unless-stopped \
       --memory "$mem_limit" --cpus "$cpu_limit" --pids-limit 128 \
       --read-only --tmpfs /tmp:rw,noexec,nosuid,size=32m \
@@ -84,7 +84,7 @@ NGINX
     ;;
   logs)
     [ "$#" -ge 2 ] && [ "$#" -le 3 ] || { usage; exit 2; }; app_dir "$2"; docker_ready
-    lines="\${3:-100}"; case "$lines" in ''|*[!0-9]*) echo "Invalid line count." >&2; exit 2;; esac
+    lines="${3:-100}"; case "$lines" in ''|*[!0-9]*) echo "Invalid line count." >&2; exit 2;; esac
     docker logs --tail "$lines" "smartnet-node-$2"
     ;;
   stop)
