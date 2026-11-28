@@ -24,11 +24,11 @@ Module 08 requires Installer99 to mount /home/smartnet as ext4 with at least 512
 Persistent app root:
 
     /home/smartnet/webhosting/apps/<slug>/
-    ├── public/   # frontend production build (served by Nginx)
-    ├── data/     # app-owned persistent files
-    ├── db/       # app-owned SQLite file(s), e.g. app.sqlite
-    ├── logs/     # app-specific logs
-    └── config/   # non-secret app metadata/config
+    ├── public/       # frontend production build (served by Nginx)
+    ├── data/         # app-owned persistent files
+    ├── db/           # app-owned SQLite file(s), e.g. app.sqlite
+    ├── logs/         # app-specific logs
+    └── config/       # non-secret app metadata/config
 
 AmirNote is not special-cased: it can be created as an app after its API/storage compatibility work is completed. Static Vue/Vite and React builds can be built on a PC or CI and copied to public/; the router does not need Node just to serve static assets.
 
@@ -62,7 +62,8 @@ The runtime is designed for the Clientron E832's 32-bit x86 userspace:
 - npm package: 11.11.0-r0
 - Runtime UID/GID: 10001:10001
 - Default resource limits: 384 MiB RAM, 1 CPU, 128 PIDs
-- Read-only container root, read-only backend source, and a 32 MiB no-exec /tmp
+- Read-only container root and backend source; writable data, db, logs and node_modules mounts
+- 32 MiB no-exec /tmp
 - Backend port is published on loopback only; Nginx exposes the API through port 8080
 
 The exact Node/npm versions above were verified on the target Clientron using Alpine 3.23.8. The Dockerfile pins the APK package versions so a future repository update does not silently change the runtime.
@@ -86,7 +87,17 @@ The scaffold creates backend/server.js and a minimal package.json. The default c
 
     smartnet-node run my-api smartnet-node:24-alpine 3000 npm start
 
-Backend code lives in apps/<slug>/backend/ and is mounted read-only at /app. Put runtime data in /app/data, SQLite databases in /app/db, and writable application logs in /app/logs. The host directories persist under /home/smartnet/webhosting/apps/<slug>/ and are owned by UID/GID 10001 for the container process.
+Backend code lives in apps/<slug>/backend/ and is mounted read-only at /app. Put runtime data in /app/data, SQLite databases in /app/db, writable application logs in /app/logs, and installed dependencies in /app/node_modules. The corresponding host directories persist under /home/smartnet/webhosting/apps/<slug>/ and are owned by UID/GID 10001 for the container process.
+
+### Install npm dependencies
+
+Commit or copy a reviewed package-lock.json into backend/. Then run:
+
+    smartnet-node deps my-api smartnet-node:24-alpine
+
+This executes npm ci --omit=dev in a temporary, resource-limited container. node_modules and the npm cache persist on /home/smartnet. Backend source and lockfiles remain read-only. Dependencies with native addons must provide compatible musl/i386 binaries or otherwise be buildable in the lean runtime; packages requiring compilation toolchains need separate evaluation.
+
+### API routing
 
 The app must listen on 0.0.0.0:<container-port>. Nginx proxies /apps/<slug>/api/ to a dynamically allocated loopback-only Docker port; no backend port is exposed directly to the LAN. The /health endpoint in the scaffold can be checked at:
 
@@ -100,7 +111,7 @@ The app must listen on 0.0.0.0:<container-port>. Nginx proxies /apps/<slug>/api/
     smartnet-node stop my-api
     smartnet-node remove my-api
 
-Removing a container removes its Nginx route and runtime metadata, but preserves backend source, data, DB and logs. Recreate it with run.
+Removing a container removes its Nginx route and runtime metadata, but preserves backend source, data, DB, node_modules and logs. Recreate it with run.
 
 ### Vue/Vite workflow
 
