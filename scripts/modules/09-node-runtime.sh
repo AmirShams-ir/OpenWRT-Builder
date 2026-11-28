@@ -1,10 +1,10 @@
 #!/bin/sh
 # Smart-Net Module 09: Node.js Docker runtime manager for linux/386 images.
 set -eu
-REPORT="\${SMARTNET_REPORT_FILE:-/root/smartnet-bootstrap-report.txt}"
-LOG="\${SMARTNET_LOG_FILE:-/var/log/smartnet-bootstrap.log}"
+REPORT="${SMARTNET_REPORT_FILE:-/root/smartnet-bootstrap-report.txt}"
+LOG="${SMARTNET_LOG_FILE:-/var/log/smartnet-bootstrap.log}"
 BASE="/home/smartnet/webhosting"
-MIN_FREE_MB="\${SMARTNET_NODE_MIN_FREE_MB:-1024}"
+MIN_FREE_MB="${SMARTNET_NODE_MIN_FREE_MB:-1024}"
 log() { printf '%s\n' "[09-node-runtime] $*"; printf '%s\n' "[09-node-runtime] $*" >> "$LOG" 2>/dev/null || true; }
 report() { printf '%s\n' "$*" >> "$REPORT" 2>/dev/null || true; }
 fail() { log "ERROR: $*"; report "09-node-runtime: FAILED - $*"; exit 1; }
@@ -21,7 +21,7 @@ RUNTIME="$BASE/runtime"
 mkdir -p "$RUNTIME/images" "$RUNTIME/cache" "$RUNTIME/logs"
 chmod 0755 "$RUNTIME" "$RUNTIME/images" "$RUNTIME/logs"
 [ "$(df -P "$RUNTIME" | awk 'NR==2 {print $NF}')" = /home/smartnet ] || fail "runtime is not on persistent mount"
-REPO_FILES="\${SMARTNET_ROOT_DIR:-/root/OpenWRT-Builder}/files"
+REPO_FILES="${SMARTNET_ROOT_DIR:-/root/OpenWRT-Builder}/files"
 SRC="$REPO_FILES/usr/sbin/smartnet-node"
 if [ -f "$SRC" ]; then cp "$SRC" /usr/sbin/smartnet-node || fail "could not install CLI"; chmod 0755 /usr/sbin/smartnet-node
 elif [ ! -x /usr/sbin/smartnet-node ]; then fail "CLI asset unavailable: $SRC"
