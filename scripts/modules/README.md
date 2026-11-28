@@ -91,3 +91,28 @@ Run as root:
 ```sh
 sh /path/to/OpenWRT-Builder/scripts/bootstrap.sh
 ```
+
+
+## Module 09 — Node.js container runtime
+
+Module 09 does not install Node.js on the OpenWrt host. It provides a small CLI for Node backend containers and uses Docker from Module 07. It requires Module 08's app directory and Nginx include.
+
+Clientron E832 uses a 32-bit x86/i686 userspace. Runtime images must already be present locally and report \`linux/386\`; the manager never pulls an unverified tag. The image check also executes \`node --version\` with networking disabled.
+
+\`\`\`sh
+smartnet-node image-check <local-image>
+smartnet-node run <slug> <local-image> <container-port>
+smartnet-node status <slug>
+smartnet-node logs <slug> [lines]
+smartnet-node stop <slug>
+smartnet-node remove <slug>
+smartnet-node exec <slug> <command> [args...]
+\`\`\`
+
+The run command starts the image default CMD, applies conservative defaults (384 MiB RAM, one CPU, 128 PIDs), uses a read-only container root and a 32 MiB /tmp, and mounts app data and db persistently. The backend must listen on \`0.0.0.0:<port>\`. Nginx proxies \`/apps/<slug>/api/\` to a loopback-only published port. Removing the container preserves app files, DB and logs.
+
+### Vue/Vite workflow
+
+Vite is a build tool, not a production server. Build Vue/Vite projects on a development PC or CI runner, then copy the *contents* of \`dist/\` to \`/home/smartnet/webhosting/apps/<slug>/public/\`. Module 08 serves static assets directly. Use Module 09 only for a Node backend/API; do not run the Vite dev server on the router for production.
+
+Module 09 does not install registry feeds, alter WAN/DNS/firewall settings, or expose backend ports to the LAN. A compatible architecture does not guarantee a working Node runtime: the image check must pass on the E832 itself.
