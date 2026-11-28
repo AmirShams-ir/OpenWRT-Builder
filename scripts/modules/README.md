@@ -1,6 +1,6 @@
 # Smart-Net Bootstrap modules
 
-`scripts/bootstrap.sh` is the orchestrator.
+scripts/bootstrap.sh is the orchestrator.
 
 | Module | Responsibility |
 | --- | --- |
@@ -13,106 +13,104 @@
 | 06-proxy-stack | Optional packages from configured trusted feeds only |
 | 07-docker | Conservative RAM/architecture gate |
 | 08-webhosting | Generic persistent web-app hosting, Nginx :8080, per-app storage layout, CLI and LuCI status page |
+| 09-node-runtime | Explicitly built Alpine 3.23 / Node.js 24 container runtime for linux/386 |
 
 ## Module 08 — Generic WebApp Hosting
 
-Module 08 requires Installer99 to mount `/home/smartnet` as ext4 with at least 512 MiB free. It refuses to place app data on rootfs.
+Module 08 requires Installer99 to mount /home/smartnet as ext4 with at least 512 MiB free. It refuses to place app data on rootfs.
 
 ### Architecture
 
 Persistent app root:
 
-```
-/home/smartnet/webhosting/apps/<slug>/
-├── public/   # frontend production build (served by Nginx)
-├── data/     # app-owned persistent files
-├── db/       # app-owned SQLite file(s), e.g. app.sqlite
-├── logs/     # app-specific logs
-└── config/   # non-secret app metadata/config
-```
+    /home/smartnet/webhosting/apps/<slug>/
+    ├── public/   # frontend production build (served by Nginx)
+    ├── data/     # app-owned persistent files
+    ├── db/       # app-owned SQLite file(s), e.g. app.sqlite
+    ├── logs/     # app-specific logs
+    └── config/   # non-secret app metadata/config
 
-AmirNote is not special-cased: it can be created as an app after its API/storage compatibility work is completed. Static Vue/Vite and React builds can be built on a PC or CI and copied to `public/`; the router does not need Node just to serve static assets.
+AmirNote is not special-cased: it can be created as an app after its API/storage compatibility work is completed. Static Vue/Vite and React builds can be built on a PC or CI and copied to public/; the router does not need Node just to serve static assets.
 
 Nginx listens on TCP/8080 so LuCI/uHTTPd ports 80/443 are preserved. App URLs are:
 
-```
-http://<Smart-Net-LAN-IP>:8080/apps/<slug>/
-```
+    http://<Smart-Net-LAN-IP>:8080/apps/<slug>/
 
-Module 08 creates a minimal `/etc/nginx/nginx.conf` only when missing. If an existing config lacks the managed include, it is backed up before a safe include insertion. Only the module's own vhost is replaced. `nginx -t` must pass before the service is started/reloaded.
+Module 08 creates a minimal /etc/nginx/nginx.conf only when missing. If an existing config lacks the managed include, it is backed up before a safe include insertion. Only the module's own vhost is replaced. nginx -t must pass before the service is started/reloaded.
 
 ### App CLI
 
-```sh
-smartnet-webhosting list
-smartnet-webhosting create my-app
-smartnet-webhosting info my-app
-smartnet-webhosting container-run my-app my-local-image:tag 3000 13000
-smartnet-webhosting container-status my-app
-smartnet-webhosting container-stop my-app
-smartnet-webhosting container-remove my-app
-```
+    smartnet-webhosting list
+    smartnet-webhosting create my-app
+    smartnet-webhosting info my-app
+    smartnet-webhosting db-path my-app
+    smartnet-webhosting db-check my-app
 
-Creation is non-destructive; there is deliberately no delete command. Publish a Vite/React build by copying the contents of its build output (usually `dist/`) into the app's `public/` directory.
+Creation is non-destructive; there is deliberately no delete command. Publish a Vite/React build by copying the contents of its build output (usually dist/) into the app's public/ directory.
 
-### Optional Docker backend
+## Module 09 — Node.js 24 container runtime
 
-If Module 07 has installed a working Docker daemon, Module 08 provides a root-only CLI to run a locally available per-app container. The image is not pulled automatically: first obtain it, then verify it supports Linux `386/i386`. The command refuses other image architectures. This matters on the Clientron's 32-bit i686 userspace; do not assume amd64/arm64 images work.
+Module 09 does not install Node.js on the OpenWrt host. It installs a runtime manager and a Dockerfile build context. It never pulls, builds or starts an image during Bootstrap. Image creation is an explicit operator action.
 
-`container-run` binds the container port only to localhost, mounts the app's persistent `data/` and `db/` directories, and adds an Nginx route at `/apps/<slug>/api/`. The container is expected to listen on the supplied port and use `/app/data` and `/app/db` for persistent paths. `container-remove` removes the container and proxy route but preserves app data and the SQLite directory.
+### Verified target
 
-### SQLite and backend containers
+The runtime is designed for the Clientron E832's 32-bit x86 userspace:
 
-SQLite is embedded, not a database server. Each app may create and manage its own DB at:
+- Docker platform: linux/386
+- Base image: Alpine 3.23
+- Node.js package: 24.22.3-r0
+- npm package: 11.11.0-r0
+- Runtime UID/GID: 10001:10001
+- Default resource limits: 384 MiB RAM, 1 CPU, 128 PIDs
+- Read-only container root, read-only backend source, and a 32 MiB no-exec /tmp
+- Backend port is published on loopback only; Nginx exposes the API through port 8080
 
-```
-/home/smartnet/webhosting/apps/<slug>/db/app.sqlite
-```
+The exact Node/npm versions above were verified on the target Clientron using Alpine 3.23.8. The Dockerfile pins the APK package versions so a future repository update does not silently change the runtime.
 
-The database is created by the app's SQLite runtime, not by the static hosting module. A backend/container must be verified for the device's actual 32-bit architecture and resource limits. Do not assume a standard Node image supports i686. Use persistent mounts for app `data/` and `db/`; never place secrets in public frontend assets.
+### Build the image
 
-Current AmirNote uses Vercel Functions and Vercel Blob. Static deployment alone will not provide its API or Blob storage; adapt the API and storage layer or retain a securely configured server-side external storage integration. Never expose `BLOB_READ_WRITE_TOKEN` in `VITE_*` variables.
+Run on the router after Module 09 has been installed:
 
-### LuCI
+    smartnet-node build
+    smartnet-node image-check smartnet-node:24-alpine
 
-The read-only LuCI page shows the generic layout, deployment commands and architecture cautions. It does not pretend to be a full Docker control panel or create containers through browser-side shell commands. Container lifecycle and dynamic reverse-proxy integration require a separate verified backend/API module.
+The build command explicitly invokes Docker Build for linux/386. It may download the Alpine base image and APK packages if they are not cached. Bootstrap itself does not perform this network or disk-intensive operation.
 
-### Safety guarantees
+### Create and run an app
 
-- BusyBox `ash` / POSIX shell; no Bash, apt, systemd, UFW or journald.
-- Does not partition, format, resize or mount disks.
-- Does not change WAN/LAN/Wi-Fi/DHCP/DNS/firewall rules.
-- Does not add third-party APK feeds or download foreign-ABI runtimes.
-- Preserves uHTTPd ports and starts/reloads Nginx only after `nginx -t`.
-- Report: `/root/smartnet-bootstrap-report.txt`; log: `/var/log/smartnet-bootstrap.log`.
+    smartnet-webhosting create my-api
+    smartnet-node app-init my-api
+    smartnet-node run my-api smartnet-node:24-alpine 3000
 
-Run as root:
+The scaffold creates backend/server.js and a minimal package.json. The default command is node server.js. To use another entry point or npm script, pass the command after the port:
 
-```sh
-sh /path/to/OpenWRT-Builder/scripts/bootstrap.sh
-```
+    smartnet-node run my-api smartnet-node:24-alpine 3000 npm start
 
+Backend code lives in apps/<slug>/backend/ and is mounted read-only at /app. Put runtime data in /app/data, SQLite databases in /app/db, and writable application logs in /app/logs. The host directories persist under /home/smartnet/webhosting/apps/<slug>/ and are owned by UID/GID 10001 for the container process.
 
-## Module 09 — Node.js container runtime
+The app must listen on 0.0.0.0:<container-port>. Nginx proxies /apps/<slug>/api/ to a dynamically allocated loopback-only Docker port; no backend port is exposed directly to the LAN. The /health endpoint in the scaffold can be checked at:
 
-Module 09 does not install Node.js on the OpenWrt host. It provides a small CLI for Node backend containers and uses Docker from Module 07. It requires Module 08's app directory and Nginx include.
+    http://<Smart-Net-LAN-IP>:8080/apps/my-api/api/health
 
-Clientron E832 uses a 32-bit x86/i686 userspace. Runtime images must already be present locally and report \`linux/386\`; the manager never pulls an unverified tag. The image check also executes \`node --version\` with networking disabled.
+### Management
 
-\`\`\`sh
-smartnet-node image-check <local-image>
-smartnet-node run <slug> <local-image> <container-port>
-smartnet-node status <slug>
-smartnet-node logs <slug> [lines]
-smartnet-node stop <slug>
-smartnet-node remove <slug>
-smartnet-node exec <slug> <command> [args...]
-\`\`\`
+    smartnet-node status my-api
+    smartnet-node logs my-api 100
+    smartnet-node exec my-api node --version
+    smartnet-node stop my-api
+    smartnet-node remove my-api
 
-The run command starts the image default CMD, applies conservative defaults (384 MiB RAM, one CPU, 128 PIDs), uses a read-only container root and a 32 MiB /tmp, and mounts app data and db persistently. The backend must listen on \`0.0.0.0:<port>\`. Nginx proxies \`/apps/<slug>/api/\` to a loopback-only published port. Removing the container preserves app files, DB and logs.
+Removing a container removes its Nginx route and runtime metadata, but preserves backend source, data, DB and logs. Recreate it with run.
 
 ### Vue/Vite workflow
 
-Vite is a build tool, not a production server. Build Vue/Vite projects on a development PC or CI runner, then copy the *contents* of \`dist/\` to \`/home/smartnet/webhosting/apps/<slug>/public/\`. Module 08 serves static assets directly. Use Module 09 only for a Node backend/API; do not run the Vite dev server on the router for production.
+Vite is a build tool, not a production server. Build Vue/Vite projects on a development PC or CI runner, then copy the contents of dist/ to /home/smartnet/webhosting/apps/<slug>/public/. Module 08 serves static assets directly. Use Module 09 only for a Node backend/API; do not run the Vite dev server on the router for production.
 
-Module 09 does not install registry feeds, alter WAN/DNS/firewall settings, or expose backend ports to the LAN. A compatible architecture does not guarantee a working Node runtime: the image check must pass on the E832 itself.
+### Security and compatibility notes
+
+- Do not place secrets in frontend public/ assets or commit secrets into backend source. Inject secrets through a separately managed server-side configuration mechanism.
+- The container runs as UID/GID 10001, drops Linux capabilities, enables no-new-privileges, uses a read-only root filesystem, and has bounded memory/CPU/PIDs.
+- The tested kernel enforces RAM, CPU and PID limits. Docker reported swap-limit capability unavailable; therefore swap is not separately capped. The RAM limit remains enforced.
+- Native npm addons must be compatible with musl and 32-bit x86. Test packages such as sharp and better-sqlite3 individually; the presence of Node.js does not guarantee every native addon supports i386/musl.
+- Static Vue/Vite builds do not require Node.js on the router.
+- Module 09 does not install foreign APK feeds, change WAN/DNS/firewall settings, or expose backend ports to the LAN.
