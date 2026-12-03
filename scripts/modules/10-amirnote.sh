@@ -94,6 +94,8 @@ fi
 # Ensure a running container only listens on loopback.
 RUNNING="$(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null || echo false)"
 [ "$RUNNING" = true ] || fail "AmirNote container is not running"
+RUNNING="$(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null || echo false)"
+[ "$RUNNING" = true ] || fail "AmirNote container is not running"
 HOST_BIND="$(docker inspect -f '{{(index (index .HostConfig.PortBindings "3000/tcp") 0).HostIp}}' "$CONTAINER" 2>/dev/null || true)"
 [ "$HOST_BIND" = 127.0.0.1 ] || fail "container port 3000 is not loopback-only (found '$HOST_BIND'); refusing to rewrite it automatically"
 
