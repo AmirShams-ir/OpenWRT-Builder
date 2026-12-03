@@ -9,7 +9,7 @@ MODULE_DIR="$ROOT_DIR/scripts/modules"
 LOG_FILE="/var/log/smartnet-bootstrap.log"
 LOCK_DIR="/var/lock/smartnet-bootstrap.lock"
 REPORT_FILE="/root/smartnet-bootstrap-report.txt"
-MODULES="00-system.sh 01-memory.sh 02-kernel.sh 03-security.sh 04-network.sh 05-wireguard.sh 06-proxy-stack.sh 07-docker.sh 08-webhosting.sh 09-node-runtime.sh"
+MODULES="00-system.sh 01-memory.sh 02-kernel.sh 03-security.sh 04-network.sh 05-wireguard.sh 06-proxy-stack.sh 07-docker.sh 08-webhosting.sh 09-node-runtime.sh 10-amirnote.sh"
 log() {
   line="$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo time-unknown) [Bootstrap] $*"
   printf '%s\n' "$line"
@@ -44,6 +44,9 @@ log "Starting on ${DISTRIB_DESCRIPTION:-OpenWrt}; board=$BOARD; model=$MODEL; ar
 export SMARTNET_ROOT_DIR="$ROOT_DIR" SMARTNET_MODULE_DIR="$MODULE_DIR"
 export SMARTNET_REPORT_FILE="$REPORT_FILE" SMARTNET_LOG_FILE="$LOG_FILE"
 for module in $MODULES; do
+  if [ "$module" = "10-amirnote.sh" ] && [ "${AMIRNOTE_AUTO_INSTALL:-0}" != "1" ]; then
+    log "SKIP 10-amirnote.sh: set AMIRNOTE_AUTO_INSTALL=1 or run module manually."; continue;
+  fi
  path="$MODULE_DIR/$module"
  [ -f "$path" ] || { log "SKIP missing module: $module"; continue; }
  log "Running module: $module"
