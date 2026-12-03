@@ -34,6 +34,7 @@ docker info >/dev/null 2>&1 || fail "Docker daemon is not ready"
 command -v nginx >/dev/null 2>&1 || fail "Nginx is unavailable"
 command -v curl >/dev/null 2>&1 || fail "curl is required for health checks"
 command -v uci >/dev/null 2>&1 || fail "uci is unavailable"
+command -v chown >/dev/null 2>&1 || fail "chown is unavailable"
 valid_image "$IMAGE" || fail "invalid image reference: $IMAGE"
 
 MOUNT="$(awk '$2=="/home/smartnet" {print $3; exit}' /proc/mounts)"
@@ -49,7 +50,7 @@ if [ -z "$LAN_IP" ]; then
 fi
 [ -n "$LAN_IP" ] || fail "could not detect LAN IP; set AMIRNOTE_LAN_IP"
 
-mkdir -p "$BASE/data" "$BASE/db/backups" "$BASE/logs" "$BACKUP_DIR" /etc/nginx/conf.d
+mkdir -p "$BASE/data" "$BASE/db/backups" "$BASE/logs" "$BASE/config" "$BACKUP_DIR" /etc/nginx/conf.d
 chmod 0750 "$BASE"
 chown -R 10001:10001 "$BASE/data" "$BASE/db" "$BASE/logs"
 chmod 0750 "$BASE/data" "$BASE/db" "$BASE/db/backups" "$BASE/logs"
