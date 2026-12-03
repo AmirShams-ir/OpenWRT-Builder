@@ -125,3 +125,48 @@ Vite is a build tool, not a production server. Build Vue/Vite projects on a deve
 - Native npm addons must be compatible with musl and 32-bit x86. Test packages such as sharp and better-sqlite3 individually; the presence of Node.js does not guarantee every native addon supports i386/musl.
 - Static Vue/Vite builds do not require Node.js on the router.
 - Module 09 does not install foreign APK feeds, change WAN/DNS/firewall settings, or expose backend ports to the LAN.
+
+
+## Module 10 — AmirNote local deployment
+
+Module 10 deploys the dedicated AmirNote image from GHCR on the Clientron E832 (linux/386). It is app-specific and does not use `smartnet-node run`: that generic runner mounts backend source and node_modules differently and would mask the image's bundled runtime and native better-sqlite3 dependency.
+
+### Image and runtime
+
+Default image: `ghcr.io/amirshams-ir/amirnote:local`. Override with `AMIRNOTE_IMAGE` or pass an image to `smartnet-amirnote install`. The image must be linux/386. Private GHCR images require a package-read credential via docker login before installation.
+
+Container: `amirnote`, port 3000 inside and `127.0.0.1:3100` on host. Default limits are 384 MiB RAM, 1 CPU and 128 PIDs. The image runs as UID/GID 10001, with read-only root, no-exec /tmp, dropped capabilities and no-new-privileges.
+
+Persistent paths:
+
+    /home/smartnet/webhosting/apps/amirnote/
+    ├── data/       # SQLite database (amirnote.sqlite) and WAL
+    ├── db/backups/
+    └── logs/
+
+Existing app data is preserved; Module 10 does not initialize, overwrite or delete database contents.
+
+### LAN access
+
+Nginx adds a separate virtual host on port 8080. LuCI on 80/443 and generic WebHosting's default server remain unchanged. dnsmasq adds one managed local hostname record.
+
+Default URL: `http://amirnote.lan:8080`
+
+LAN clients must use Smart-Net as DNS resolver (or have an equivalent local hosts record). Docker port 3100 remains loopback-only.
+
+### Install and management
+
+    sh /root/OpenWRT-Builder/scripts/modules/10-amirnote.sh
+    smartnet-amirnote status
+    smartnet-amirnote health
+    smartnet-amirnote url
+    smartnet-amirnote start
+    smartnet-amirnote stop
+    smartnet-amirnote restart
+    smartnet-amirnote logs 100
+    smartnet-amirnote backup
+    smartnet-amirnote remove
+
+`remove` deletes the container and managed Nginx/DNS route only. Data, SQLite files and backups are preserved. Never delete the app directory as part of normal removal.
+
+Bootstrap module 10 is opt-in because it may pull a private GHCR image: set `AMIRNOTE_AUTO_INSTALL=1` to enable it. Normal Bootstrap runs skip the image pull and only report the explicit installation command.
