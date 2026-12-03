@@ -1,0 +1,94 @@
+#!/bin/sh
+# Smart-Net AmirNote lifecycle manager. Data is never removed by remove.
+set -eu
+NAME="amirnote"
+IMAGE_DEFAULT="ghcr.io/amirshams-ir/amirnote:local"
+BASE="/home/smartnet/webhosting/apps/amirnote"
+CONF="/etc/nginx/conf.d/amirnote.conf"
+DOMAIN_DEFAULT="amirnote.lan"
+PORT_DEFAULT="3100"
+usage() {
+cat <<'EOF'
+Smart-Net AmirNote Manager
+
+  smartnet-amirnote install [image]
+  smartnet-amirnote start
+  smartnet-amirnote stop
+  smartnet-amirnote restart
+  smartnet-amirnote status
+  smartnet-amirnote logs [lines]
+  smartnet-amirnote health
+  smartnet-amirnote backup
+  smartnet-amirnote url
+  smartnet-amirnote remove
+
+install deploys the GHCR linux/386 image and configures Nginx + local DNS.
+remove deletes the container and managed Nginx/DNS route only; data/backups remain.
+EOF
+}
+need_root() { [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }; }
+docker_ready() { command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 || { echo "Docker daemon unavailable." >&2; exit 1; }; }
+reload_nginx() { nginx -t && /etc/init.d/nginx reload; }
+need_root
+cmd="${1:-}"
+case "$cmd" in
+  install)
+    [ "$#" -le 2 ] || { usage; exit 2; }
+    AMIRNOTE_IMAGE="${2:-$IMAGE_DEFAULT}" sh "${SMARTNET_ROOT_DIR:-/root/OpenWRT-Builder}/scripts/modules/10-amirnote.sh"
+    ;;
+  start)
+    docker_ready
+    docker start "$NAME"
+    ;;
+  stop)
+    docker_ready
+    docker stop "$NAME"
+    ;;
+  restart)
+    docker_ready
+    docker restart "$NAME"
+    ;;
+  status)
+    docker_ready
+    docker ps -a --filter "name=^$NAME$"
+    echo
+    docker inspect -f 'Image={{.Config.Image}} Restart={{.HostConfig.RestartPolicy.Name}} Memory={{.HostConfig.Memory}} CPUQuota={{.HostConfig.CpuQuota}}' "$NAME" 2>/dev/null || true
+    echo "URL: http://$DOMAIN_DEFAULT:8080"
+    ;;
+  logs)
+    docker_ready
+    lines="${2:-100}"
+    case "$lines" in ''|*[!0-9]*) echo "Invalid line count." >&2; exit 2 ;; esac
+    docker logs --tail "$lines" "$NAME"
+    ;;
+  health)
+    command -v curl >/dev/null 2>&1 || { echo "curl missing." >&2; exit 1; }
+    curl -fsS -H "Host: $DOMAIN_DEFAULT" http://127.0.0.1:8080/api/health
+    echo
+    ;;
+  url)
+    echo "http://$DOMAIN_DEFAULT:8080"
+    ;;
+  backup)
+    docker_ready
+    [ -d "$BASE/db/backups" ] || { echo "Backup folder missing." >&2; exit 1; }
+    curl -fsS -X POST http://127.0.0.1:3100/api/admin/backup
+    echo
+    ls -lh "$BASE/db/backups"
+    ;;
+  remove)
+    docker_ready
+    echo "Removing AmirNote container and its managed proxy/DNS record; persistent data remains."
+    docker rm -f "$NAME" >/dev/null 2>&1 || true
+    rm -f "$CONF"
+    if command -v uci >/dev/null 2>&1; then
+      LAN_IP="$(uci -q get network.lan.ipaddr 2>/dev/null || true)"
+      [ -z "$LAN_IP" ] || uci -q del_list dhcp.@dnsmasq[0].address="/$DOMAIN_DEFAULT/$LAN_IP" || true
+      uci commit dhcp
+      /etc/init.d/dnsmasq reload 2>/dev/null || /etc/init.d/dnsmasq restart || true
+    fi
+    reload_nginx
+    echo "Removed. Persistent data and backups preserved at $BASE."
+    ;;
+  *) usage; exit 2 ;;
+esac
